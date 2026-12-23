@@ -40,5 +40,11 @@
   "6380_451F": "DC-Spannung je String",
   "6380_4521": "DC-Strom je String",
   "6100_46C2": "PV-Leistung des Wechselrichters",
-  "6400_46C3": "PV-Ertrag des Wechselrichters"
+  "6400_46C3": "PV-Ertrag des Wechselrichters",
+  "6100_4650": "Phasenstrom L1, Alternative zu 4653",
+  "6100_4651": "Phasenstrom L2, Alternative zu 4654",
+  "6100_4652": "Phasenstrom L3, Alternative zu 4655",
+  "6380_451E": "DC-Leistung je String, Alternative zu 251E",
+  "6400_463A": "Batterieladung gesamt",
+  "6400_463B": "Batterieentladung gesamt"
 }

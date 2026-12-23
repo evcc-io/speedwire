@@ -98,6 +98,10 @@ Ein erster Scan des SHM lieferte Werte ohne Anmeldung. Spätere Abfragen beantwo
 
 **Batteriesteuerung** (SBS, Gruppe 6802, lesbar nur als Installateur): Mit `Inverter.WModCfg.WMod` (`9241`) = „Externe Wirkleistungsvorgabe“ folgt die SBS einem Energiemanager. Dieser gibt laufend eine Ober- und eine Untergrenze der Wirkleistung vor (positiv Entladen, negativ Laden). Bleibt die Vorgabe aus, gelten nach `TmsOut` die Rückfallwerte `FlbWMax`/`FlbWMin` (`92E5`–`92E7`, `95AA`–`95B0`, zwei Kanäle). `BatUsDm.WCtlComCfg.BatChaSttMin/Max` (`8956`/`8957`) begrenzen dabei den SoC. Welche Kanäle der SHM für die Grenzen beschreibt, ist unbekannt: Sie sind flüchtig, stehen in keinem Export und wurden noch nicht mitgeschnitten. `Operation.WMaxLimSrc`/`WMinLimSrc` (Gruppe 6182, `523C`/`523D`) zeigen die Quelle der aktiven Grenze.
 
+## Gerätesuche
+
+Wechselrichter beantworten die Discovery-Anfrage nicht jedes Mal. Bei mehreren Suchen kurz nacheinander blieben Antworten aus, eine Abfrage direkt an die IP funktioniert immer. Der SHM beantwortet eine Abfrage an seine IP nicht, er ist nur an seinen Telegrammen zu erkennen. Er sendet außerdem selbst Abfragen als Multicast (alle 5 s Gruppe `6100`: `295A`, `263F`, `4969`–`496A`), diese haben den Lesebefehl `0x00` statt der Antwort `0x01`.
+
 ## Offene Punkte
 
 - Schreibbefehl für Parameter: `Client.Write` nutzt Befehl `0x0A` mit dem Datensatz aus Kopf und Wert, abgeleitet vom Setzen der Uhrzeit. Am Gerät noch nicht bestätigt, ebenso die nötige Anmeldung.
@@ -155,6 +159,9 @@ Speedwire-Abfrage `0x5100`.
 | 464C | GridMs.PhV.phsB2C | AC-Seite › Netzmessungen Wechselrichter › Phasenspannungen | U32 |  | 0.01 |  |  | – | Ben. | Ben. |  |
 | 464D | GridMs.PhV.phsC2A | AC-Seite › Netzmessungen Wechselrichter › Phasenspannungen | U32 |  | 0.01 |  |  | – | Ben. | Ben. |  |
 | 464E | Metering.GridMs.TotPF | AC-Seite › Messwerte › Netzmessungen Zähler | U32 |  | 0.01 |  |  | – | Ben. | Ben. |  |
+| 4650 |  |  |  | A | 0.001 |  |  | – | – | – | Phasenstrom L1, Alternative zu 4653; nicht an eigenen Geräten bestätigt |
+| 4651 |  |  |  | A | 0.001 |  |  | – | – | – | Phasenstrom L2, Alternative zu 4654; nicht an eigenen Geräten bestätigt |
+| 4652 |  |  |  | A | 0.001 |  |  | – | – | – | Phasenstrom L3, Alternative zu 4655; nicht an eigenen Geräten bestätigt |
 | 4653 | GridMs.A.phsA | AC-Seite › Netzmessungen Wechselrichter › Phasenströme | S32 |  | 0.001 |  |  | – | Ben. | Ben. |  |
 | 4654 | GridMs.A.phsB | AC-Seite › Netzmessungen Wechselrichter › Phasenströme | S32 | A | 0.001 |  |  | – | Ben. | Ben. |  |
 | 4655 | GridMs.A.phsC | AC-Seite › Netzmessungen Wechselrichter › Phasenströme | S32 |  | 0.001 |  |  | – | Ben. | Ben. |  |
@@ -344,6 +351,7 @@ Speedwire-Abfrage `0x5380`.
 | LRI | Name | Menü | Typ | Einheit | Faktor | Bereich | Anz. | SHM | PV | SBS | Bemerkung |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 251E | DcMs.Watt | DC-Seite › DC Messungen | S32 |  | 1 |  | 2 | – | Ben. | – | DC-Leistung je String (Klasse = String) |
+| 451E |  |  |  | W | 1 |  |  | – | – | – | DC-Leistung je String, Alternative zu 251E; nicht an eigenen Geräten bestätigt |
 | 451F | DcMs.Vol | DC-Seite › DC Messungen | S32 |  | 0.01 |  | 2 | – | Ben. | – | DC-Spannung je String |
 | 4521 | DcMs.Amp | DC-Seite › DC Messungen | S32 |  | 0.001 |  | 2 | – | Ben. | – | DC-Strom je String |
 
@@ -443,6 +451,8 @@ Speedwire-Abfrage `0x5400`.
 | 4629 |  |  | U64 |  |  |  |  | frei | – | – |  |
 | 462E | Metering.TotOpTms | AC-Seite › Messwerte | U64 |  | 1 |  |  | – | Ben. | Ben. |  |
 | 462F | Metering.TotFeedTms | AC-Seite › Messwerte | U64 |  | 1 |  |  | – | Ben. | Ben. |  |
+| 463A |  |  | U64 | Wh | 1 |  |  | – | – | – | Batterieladung gesamt; nicht an eigenen Geräten bestätigt |
+| 463B |  |  | U64 | Wh | 1 |  |  | – | – | – | Batterieentladung gesamt; nicht an eigenen Geräten bestätigt |
 | 4691 | Metering.GridMs.AbsWhOut | AC-Seite › Messwerte › Netzmessungen Zähler | U64 | Wh | 1 |  |  | – | Ben. | Ben. |  |
 | 4692 | Metering.GridMs.AbsWhIn | AC-Seite › Messwerte › Netzmessungen Zähler | U64 | Wh | 1 |  |  | – | Ben. | Ben. |  |
 | 46C3 | PvGen.PvWh | AC-Seite › PV Erzeugung | U64 | Wh | 1 |  |  | – | Ben. | – | PV-Ertrag des Wechselrichters |

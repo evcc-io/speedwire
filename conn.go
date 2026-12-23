@@ -23,7 +23,7 @@ type Conn struct {
 	mu        sync.RWMutex
 	receivers map[string][]chan *proto.Packet // by source IP
 	listeners []chan Datagram
-	closed    bool
+	meters    map[string]proto.DeviceID // energy meters by source IP
 }
 
 // Datagram is a received packet with its source.
@@ -36,7 +36,7 @@ type Datagram struct {
 // Option configures a Conn.
 type Option func(*Conn)
 
-// WithLogger logs sent and received packets.
+// WithLogger logs sent and received packets. Login passwords are redacted.
 func WithLogger(l *log.Logger) Option {
 	return func(c *Conn) { c.log = l }
 }
@@ -63,6 +63,7 @@ func Listen(iface string, opts ...Option) (*Conn, error) {
 		group:     group,
 		log:       log.New(io.Discard, "", 0),
 		receivers: make(map[string][]chan *proto.Packet),
+		meters:    make(map[string]proto.DeviceID),
 	}
 	for _, o := range opts {
 		o(c)
@@ -75,9 +76,6 @@ func Listen(iface string, opts ...Option) (*Conn, error) {
 
 // Close stops receiving and closes the socket.
 func (c *Conn) Close() error {
-	c.mu.Lock()
-	c.closed = true
-	c.mu.Unlock()
 	return c.socket.Close()
 }
 
@@ -99,13 +97,28 @@ func (c *Conn) receive() {
 			c.log.Printf("recv %s: %v", src.IP, err)
 			continue
 		}
-		c.log.Printf("recv %s: % X", src.IP, payload)
+		c.logPacket("recv", src.IP, p, payload)
 
 		c.dispatch(Datagram{Source: src.IP, Packet: p, Payload: payload})
 	}
 }
 
+// logPacket logs the raw packet. Login packets hold the password in reversible encoding.
+func (c *Conn) logPacket(dir string, ip net.IP, p *proto.Packet, b []byte) {
+	if d := p.DeviceData; d != nil && d.Object == proto.ObjectLogin {
+		c.log.Printf("%s %s: login command %02X status %02X, redacted", dir, ip, d.Command, d.Status)
+		return
+	}
+	c.log.Printf("%s %s: % X", dir, ip, b)
+}
+
 func (c *Conn) dispatch(d Datagram) {
+	if m := d.Packet.EnergyMeter; m != nil {
+		c.mu.Lock()
+		c.meters[d.Source.String()] = m.ID
+		c.mu.Unlock()
+	}
+
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
@@ -156,7 +169,7 @@ func (c *Conn) unregister(ip string, ch chan *proto.Packet) {
 // Send writes a packet to the given address.
 func (c *Conn) Send(addr *net.UDPAddr, p *proto.Packet) error {
 	b := p.Bytes()
-	c.log.Printf("send %s: % X", addr.IP, b)
+	c.logPacket("send", addr.IP, p, b)
 	_, err := c.socket.WriteToUDP(b, addr)
 	return err
 }

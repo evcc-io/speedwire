@@ -28366,6 +28366,108 @@
    ],
    "path": "DC-Seite › DC Einstellungen › Konstantspannungssteuerung",
    "factor_hint": 0.01
+  },
+  "6100_4650": {
+   "group": 24832,
+   "code": 18000,
+   "dev": {},
+   "inst": {},
+   "typ": null,
+   "kind": null,
+   "name": null,
+   "unit": "A",
+   "factor": 0.001,
+   "min": null,
+   "max": null,
+   "tags": [],
+   "src": [
+    "extern"
+   ]
+  },
+  "6100_4651": {
+   "group": 24832,
+   "code": 18001,
+   "dev": {},
+   "inst": {},
+   "typ": null,
+   "kind": null,
+   "name": null,
+   "unit": "A",
+   "factor": 0.001,
+   "min": null,
+   "max": null,
+   "tags": [],
+   "src": [
+    "extern"
+   ]
+  },
+  "6100_4652": {
+   "group": 24832,
+   "code": 18002,
+   "dev": {},
+   "inst": {},
+   "typ": null,
+   "kind": null,
+   "name": null,
+   "unit": "A",
+   "factor": 0.001,
+   "min": null,
+   "max": null,
+   "tags": [],
+   "src": [
+    "extern"
+   ]
+  },
+  "6380_451E": {
+   "group": 25472,
+   "code": 17694,
+   "dev": {},
+   "inst": {},
+   "typ": null,
+   "kind": null,
+   "name": null,
+   "unit": "W",
+   "factor": 1.0,
+   "min": null,
+   "max": null,
+   "tags": [],
+   "src": [
+    "extern"
+   ]
+  },
+  "6400_463A": {
+   "group": 25600,
+   "code": 17978,
+   "dev": {},
+   "inst": {},
+   "typ": null,
+   "kind": "u64",
+   "name": null,
+   "unit": "Wh",
+   "factor": 1.0,
+   "min": null,
+   "max": null,
+   "tags": [],
+   "src": [
+    "extern"
+   ]
+  },
+  "6400_463B": {
+   "group": 25600,
+   "code": 17979,
+   "dev": {},
+   "inst": {},
+   "typ": null,
+   "kind": "u64",
+   "name": null,
+   "unit": "Wh",
+   "factor": 1.0,
+   "min": null,
+   "max": null,
+   "tags": [],
+   "src": [
+    "extern"
+   ]
   }
  },
  "tags": {

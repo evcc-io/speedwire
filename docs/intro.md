@@ -98,6 +98,10 @@ Ein erster Scan des SHM lieferte Werte ohne Anmeldung. Spätere Abfragen beantwo
 
 **Batteriesteuerung** (SBS, Gruppe 6802, lesbar nur als Installateur): Mit `Inverter.WModCfg.WMod` (`9241`) = „Externe Wirkleistungsvorgabe“ folgt die SBS einem Energiemanager. Dieser gibt laufend eine Ober- und eine Untergrenze der Wirkleistung vor (positiv Entladen, negativ Laden). Bleibt die Vorgabe aus, gelten nach `TmsOut` die Rückfallwerte `FlbWMax`/`FlbWMin` (`92E5`–`92E7`, `95AA`–`95B0`, zwei Kanäle). `BatUsDm.WCtlComCfg.BatChaSttMin/Max` (`8956`/`8957`) begrenzen dabei den SoC. Welche Kanäle der SHM für die Grenzen beschreibt, ist unbekannt: Sie sind flüchtig, stehen in keinem Export und wurden noch nicht mitgeschnitten. `Operation.WMaxLimSrc`/`WMinLimSrc` (Gruppe 6182, `523C`/`523D`) zeigen die Quelle der aktiven Grenze.
 
+## Gerätesuche
+
+Wechselrichter beantworten die Discovery-Anfrage nicht jedes Mal. Bei mehreren Suchen kurz nacheinander blieben Antworten aus, eine Abfrage direkt an die IP funktioniert immer. Der SHM beantwortet eine Abfrage an seine IP nicht, er ist nur an seinen Telegrammen zu erkennen. Er sendet außerdem selbst Abfragen als Multicast (alle 5 s Gruppe `6100`: `295A`, `263F`, `4969`–`496A`), diese haben den Lesebefehl `0x00` statt der Antwort `0x01`.
+
 ## Offene Punkte
 
 - Schreibbefehl für Parameter: `Client.Write` nutzt Befehl `0x0A` mit dem Datensatz aus Kopf und Wert, abgeleitet vom Setzen der Uhrzeit. Am Gerät noch nicht bestätigt, ebenso die nötige Anmeldung.

@@ -49,7 +49,7 @@ for g, obj, title in GROUPS:
     out.append('|---|---|---|---|---|---|---|---|---|---|---|---|')
     for e in sorted(rows, key=lambda e: e['code']):
         f = e.get('factor')
-        fac = (f'{f:g}' + ('' if e.get('factor_src') == 'Gerät' else ' (Export)')) if f else (f"~{e['factor_hint']:g}" if e.get('factor_hint') else '')
+        fac = (f'{f:g}' + ('' if e.get('factor_src') == 'Gerät' else '' if e['src'] == ['extern'] else ' (Export)')) if f else (f"~{e['factor_hint']:g}" if e.get('factor_hint') else '')
         rng = ''
         rs = e.get('rng') or {}
         if rs:
@@ -67,6 +67,8 @@ for g, obj, title in GROUPS:
         note = []
         if 'scan' not in e['src'] and 'export' in e['src']:
             note.append('nur im Export')
+        if e['src'] == ['extern']:
+            note.append('nicht an eigenen Geräten bestätigt')
         if f"{e['group']:04X}_{e['code']:04X}" in NOTES:
             note.insert(0, NOTES[f"{e['group']:04X}_{e['code']:04X}"])
         typ = KIND.get(e['kind'], f"0x{e['typ']:02X}" if e['typ'] is not None else '')

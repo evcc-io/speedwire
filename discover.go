@@ -1,16 +1,104 @@
 package speedwire
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/evcc-io/speedwire/proto"
 )
 
-// Discover sends discovery requests until ctx is done and returns the IPs of all devices
-// that answer or send energy meter telegrams. Not all inverters answer the request.
-func (c *Conn) Discover(ctx context.Context) ([]net.IP, error) {
+// Device is a device found on the network.
+type Device struct {
+	Addr *net.UDPAddr
+	ID   proto.DeviceID
+
+	// EnergyMeter is true for devices sending telegrams, i.e. energy meters and Home
+	// Managers. Use EnergyMeters to read them and Dial for all others.
+	EnergyMeter bool
+}
+
+// Telegram is an energy meter telegram with its source.
+type Telegram struct {
+	Source net.IP
+	*proto.EnergyMeter
+}
+
+// Identify returns type and identity of the device at host.
+func (c *Conn) Identify(ctx context.Context, host string) (Device, error) {
+	addr, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(host, fmt.Sprint(proto.Port)))
+	if err != nil {
+		return Device{}, err
+	}
+
+	d, err := c.identify(ctx, addr)
+	if err != nil {
+		return d, fmt.Errorf("%s: %w", host, err)
+	}
+	return d, nil
+}
+
+func (c *Conn) identify(ctx context.Context, addr *net.UDPAddr) (Device, error) {
+	ch := c.Subscribe()
+	defer c.Unsubscribe(ch)
+
+	c.mu.RLock()
+	id, ok := c.meters[addr.IP.String()]
+	c.mu.RUnlock()
+	if ok {
+		return Device{Addr: addr, ID: id, EnergyMeter: true}, nil
+	}
+
+	if err := c.ping(addr); err != nil {
+		return Device{}, err
+	}
+
+	tick := time.NewTicker(resend)
+	defer tick.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return Device{}, ErrTimeout
+
+		case <-tick.C:
+			if err := c.ping(addr); err != nil {
+				return Device{}, err
+			}
+
+		case d := <-ch:
+			if !d.Source.Equal(addr.IP) {
+				continue
+			}
+			if m := d.Packet.EnergyMeter; m != nil {
+				return Device{Addr: addr, ID: m.ID, EnergyMeter: true}, nil
+			}
+			if isResponse(d.Packet.DeviceData) {
+				return Device{Addr: addr, ID: d.Packet.DeviceData.Source}, nil
+			}
+		}
+	}
+}
+
+// ping requests the identity of the device at addr.
+func (c *Conn) ping(addr *net.UDPAddr) error {
+	return c.Send(addr, &proto.Packet{Group: 1, DeviceData: &proto.DeviceData{
+		Control:     proto.ControlRequest,
+		Destination: proto.Broadcast,
+		Source:      local,
+		Request:     true,
+		PacketID:    nextPacketID(),
+		Command:     proto.CommandRead,
+		Parameters:  []uint32{0, 0},
+	}})
+}
+
+// Discover searches for devices until ctx is done and returns them ordered by IP.
+// Inverters do not answer every discovery request, Identify finds them reliably by address.
+func (c *Conn) Discover(ctx context.Context) ([]Device, error) {
 	ch := c.Subscribe()
 	defer c.Unsubscribe(ch)
 
@@ -19,37 +107,69 @@ func (c *Conn) Discover(ctx context.Context) ([]net.IP, error) {
 		return nil, err
 	}
 
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(resend)
 	defer tick.Stop()
 
-	seen := make(map[string]bool)
-	var res []net.IP
+	pending := make(map[string]*net.UDPAddr)
+	found := make(map[string]Device)
 
 	for {
 		select {
 		case <-ctx.Done():
+			res := make([]Device, 0, len(found))
+			for _, d := range found {
+				res = append(res, d)
+			}
+			slices.SortFunc(res, func(a, b Device) int {
+				return bytes.Compare(a.Addr.IP.To16(), b.Addr.IP.To16())
+			})
 			return res, nil
 
 		case <-tick.C:
 			if err := c.Send(c.group, req); err != nil {
-				return res, err
+				return nil, err
+			}
+			for _, addr := range pending {
+				if err := c.ping(addr); err != nil {
+					return nil, err
+				}
 			}
 
 		case d := <-ch:
-			if d.Packet.IP == nil && d.Packet.EnergyMeter == nil || seen[d.Source.String()] {
-				continue
+			ip := d.Source.String()
+			addr := &net.UDPAddr{IP: d.Source, Port: proto.Port}
+
+			switch {
+			case d.Packet.EnergyMeter != nil:
+				found[ip] = Device{Addr: addr, ID: d.Packet.EnergyMeter.ID, EnergyMeter: true}
+				delete(pending, ip)
+
+			case isResponse(d.Packet.DeviceData):
+				if _, ok := found[ip]; !ok {
+					found[ip] = Device{Addr: addr, ID: d.Packet.DeviceData.Source}
+				}
+				delete(pending, ip)
+
+			case d.Packet.IP != nil:
+				_, known := found[ip]
+				_, waiting := pending[ip]
+				if known || waiting {
+					continue
+				}
+				pending[ip] = addr
+				if err := c.ping(addr); err != nil {
+					return nil, err
+				}
 			}
-			seen[d.Source.String()] = true
-			res = append(res, d.Source)
 		}
 	}
 }
 
 // EnergyMeters delivers the multicast telegrams of energy meters and Home Managers
 // until ctx is done. The channel is closed afterwards.
-func (c *Conn) EnergyMeters(ctx context.Context) <-chan *proto.EnergyMeter {
+func (c *Conn) EnergyMeters(ctx context.Context) <-chan Telegram {
 	ch := c.Subscribe()
-	out := make(chan *proto.EnergyMeter, 4)
+	out := make(chan Telegram, 4)
 
 	go func() {
 		defer close(out)
@@ -64,7 +184,7 @@ func (c *Conn) EnergyMeters(ctx context.Context) <-chan *proto.EnergyMeter {
 					continue
 				}
 				select {
-				case out <- d.Packet.EnergyMeter:
+				case out <- Telegram{Source: d.Source, EnergyMeter: d.Packet.EnergyMeter}:
 				default:
 				}
 			}

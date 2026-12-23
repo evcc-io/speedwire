@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/evcc-io/speedwire/proto"
@@ -54,7 +55,19 @@ const sessionTimeout = 900 * time.Second
 // local identity of this process
 var local = proto.DeviceID{SusyID: 0x7D, Serial: 0x3A000000 | rand.Uint32N(1<<24)}
 
-// Client is a session with a single inverter, battery inverter or Home Manager.
+// packetID is shared by all clients, as responses are only told apart by source IP and packet ID
+var packetID atomic.Uint32
+
+func nextPacketID() uint16 {
+	return uint16(packetID.Add(1) & 0x7FFF)
+}
+
+// isResponse is false for requests of other participants, e.g. broadcasts of a Home Manager
+func isResponse(d *proto.DeviceData) bool {
+	return d != nil && d.Command&1 == 1 && d.Destination == local
+}
+
+// Client is a session with a single inverter or battery inverter.
 type Client struct {
 	conn *Conn
 	addr *net.UDPAddr
@@ -62,13 +75,13 @@ type Client struct {
 	rx   chan *proto.Packet
 
 	mu       sync.Mutex
-	packetID uint16
 	level    Level
 	password string
 	login    time.Time // zero if not logged in
 }
 
-// Dial resolves the device at host and queries its identity.
+// Dial resolves the device at host and queries its identity. Energy meters and Home
+// Managers do not answer, use Conn.Identify to tell them apart.
 func Dial(ctx context.Context, conn *Conn, host string) (*Client, error) {
 	addr, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(host, fmt.Sprint(proto.Port)))
 	if err != nil {
@@ -274,8 +287,7 @@ func statusError(status uint16) error {
 
 // request sends a request and resends it until a response arrives or ctx is done.
 func (c *Client) request(ctx context.Context, req *proto.DeviceData) (*proto.DeviceData, error) {
-	c.packetID = (c.packetID + 1) & 0x7FFF
-	req.PacketID = c.packetID
+	req.PacketID = nextPacketID()
 
 	c.drain()
 
@@ -314,7 +326,7 @@ func (c *Client) receive(ctx context.Context, id uint16) (*proto.DeviceData, err
 			return nil, ErrTimeout
 		case p := <-c.rx:
 			d := p.DeviceData
-			if d == nil || d.PacketID != id {
+			if !isResponse(d) || d.PacketID != id {
 				continue
 			}
 			return d, nil

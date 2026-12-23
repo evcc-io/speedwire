@@ -91,17 +91,16 @@ func main() {
 	case "discover":
 		ctx, cancel := context.WithTimeout(ctx, *timeout)
 		defer cancel()
-		ips, err := conn.Discover(ctx)
+		devices, err := conn.Discover(ctx)
 		if err != nil {
 			log.Fatal(err)
 		}
-		for _, ip := range ips {
-			id := ""
-			if c, err := speedwire.Dial(ctx, conn, ip.String()); err == nil {
-				id = c.ID().String()
-				c.Close()
+		for _, d := range devices {
+			typ := "inverter"
+			if d.EnergyMeter {
+				typ = "energymeter"
 			}
-			fmt.Println(ip, id)
+			fmt.Println(d.Addr.IP, d.ID, typ)
 		}
 		return
 
@@ -109,7 +108,7 @@ func main() {
 		ctx, cancel := context.WithTimeout(ctx, *timeout)
 		defer cancel()
 		for m := range conn.EnergyMeters(ctx) {
-			fmt.Printf("# %s ticker=%d\n", m.ID, m.Ticker)
+			fmt.Printf("# %s %s ticker=%d\n", m.Source, m.ID, m.Ticker)
 			for o, v := range m.Values {
 				fmt.Printf("%s %d\n", o, v)
 			}

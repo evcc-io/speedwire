@@ -22,6 +22,11 @@ func TestLookup(t *testing.T) {
 	assert.Equal(t, LevelInstaller, d.Level)
 	assert.NotEmpty(t, d.Tags)
 
+	d, ok = LookupObject(0x5400, 0x463B)
+	require.True(t, ok)
+	assert.Equal(t, "Wh", d.Unit)
+	assert.Equal(t, LevelUnknown, d.Level)
+
 	_, ok = Lookup(0x6100, 0x0001)
 	assert.False(t, ok)
 }
