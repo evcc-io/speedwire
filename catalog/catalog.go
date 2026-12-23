@@ -1,7 +1,7 @@
 // Package catalog describes the known Speedwire datapoints (LRI).
 package catalog
 
-//go:generate go run ../internal/gen ../docs/lri.json catalog_gen.go
+//go:generate go run ../internal/gen https://raw.githubusercontent.com/evcc-io/speedwire-scan/main/lri/lri.json catalog_gen.go
 
 import (
 	"github.com/evcc-io/speedwire/proto"

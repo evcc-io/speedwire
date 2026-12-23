@@ -5,7 +5,7 @@ Go library for SMA devices via Speedwire (SMA Data2+, UDP 9522): inverters, Sunn
 - Sessions with user or installer login, renewed automatically
 - Reads any request object and LRI range, including responses split over several packets
 - Decodes measurements, counters, parameters with min/max, selections, texts and LRI descriptors
-- Catalog of 800+ datapoints with SMA channel name, unit, factor and the login level they need, generated from [docs](docs/README.md)
+- Catalog of 800+ datapoints with SMA channel name, unit, factor and the login level they need, generated from the [datapoint map](https://github.com/evcc-io/speedwire-scan/blob/main/lri/README.md)
 - Energy Meter and Home Manager multicast telegrams
 - Writing parameters (experimental, see below)
 
@@ -36,7 +36,7 @@ Use [speedwire-scan](https://github.com/evcc-io/speedwire-scan) to scan a device
 
 ## Datapoint map
 
-[docs/README.md](docs/README.md) (German) documents request objects, record formats, login levels and every known LRI. It is generated from scans and web UI exports, see the maintenance section there.
+The [datapoint map](https://github.com/evcc-io/speedwire-scan/blob/main/lri/README.md) (German) in speedwire-scan documents request objects, record formats, login levels and every known LRI. Run `go generate ./catalog` to update the catalog from it.
 
 ## Acknowledgements
 
