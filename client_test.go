@@ -334,3 +334,36 @@ func TestClientRelogin(t *testing.T) {
 		})
 	}
 }
+
+func TestDiscover(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		addrs   []net.IP
+		unasked bool // device sends a packet on its own
+	}{
+		{"by address", []net.IP{net.IPv4(127, 0, 0, 1)}, false},
+		{"by unsolicited packet", nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conn, peer := testConn(t, io.Discard)
+			serve(peer, func(p *proto.Packet) []*proto.Packet {
+				if p.DeviceData == nil { // discovery request
+					if tc.unasked {
+						return []*proto.Packet{broadcast()}
+					}
+					return nil
+				}
+				return []*proto.Packet{respond(p.DeviceData, proto.StatusOK, 0, nil, 0, 0)}
+			})
+
+			ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+			defer cancel()
+
+			devices, err := conn.Discover(ctx, tc.addrs...)
+			require.NoError(t, err)
+			require.Len(t, devices, 1)
+			assert.Equal(t, uint32(42), devices[0].ID.Serial)
+			assert.False(t, devices[0].EnergyMeter)
+		})
+	}
+}

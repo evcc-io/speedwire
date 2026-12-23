@@ -98,8 +98,9 @@ func (c *Conn) ping(addr *net.UDPAddr) error {
 
 // Discover searches for devices until ctx is done and returns them ordered by IP.
 // Inverters often do not answer the discovery request. They are also found by packets sent on
-// their own, which can take minutes. Identify finds them reliably by address.
-func (c *Conn) Discover(ctx context.Context) ([]Device, error) {
+// their own, which can take minutes. Devices at the given addresses are asked directly, which
+// is reliable except for energy meters.
+func (c *Conn) Discover(ctx context.Context, addrs ...net.IP) ([]Device, error) {
 	ch := c.Subscribe()
 	defer c.Unsubscribe(ch)
 
@@ -110,6 +111,8 @@ func (c *Conn) Discover(ctx context.Context) ([]Device, error) {
 
 	tick := time.NewTicker(resend)
 	defer tick.Stop()
+
+	go c.sweep(ctx, addrs)
 
 	pending := make(map[string]*net.UDPAddr)
 	found := make(map[string]Device)
@@ -138,7 +141,7 @@ func (c *Conn) Discover(ctx context.Context) ([]Device, error) {
 
 		case d := <-ch:
 			ip := d.Source.String()
-			addr := &net.UDPAddr{IP: d.Source, Port: proto.Port}
+			addr := &net.UDPAddr{IP: d.Source, Port: c.group.Port}
 
 			switch {
 			case d.Packet.EnergyMeter != nil:
@@ -163,6 +166,28 @@ func (c *Conn) Discover(ctx context.Context) ([]Device, error) {
 					return nil, err
 				}
 			}
+		}
+	}
+}
+
+// sweep asks all addresses for their identity until ctx is done, repeatedly as packets may get lost.
+func (c *Conn) sweep(ctx context.Context, addrs []net.IP) {
+	for len(addrs) > 0 {
+		for _, ip := range addrs {
+			// fails for unused addresses
+			_ = c.ping(&net.UDPAddr{IP: ip, Port: c.group.Port})
+
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Millisecond): // no burst of address resolutions
+			}
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
 		}
 	}
 }
