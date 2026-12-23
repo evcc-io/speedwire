@@ -97,7 +97,8 @@ func (c *Conn) ping(addr *net.UDPAddr) error {
 }
 
 // Discover searches for devices until ctx is done and returns them ordered by IP.
-// Inverters do not answer every discovery request, Identify finds them reliably by address.
+// Inverters often do not answer the discovery request. They are also found by packets sent on
+// their own, which can take minutes. Identify finds them reliably by address.
 func (c *Conn) Discover(ctx context.Context) ([]Device, error) {
 	ch := c.Subscribe()
 	defer c.Unsubscribe(ch)
@@ -150,7 +151,8 @@ func (c *Conn) Discover(ctx context.Context) ([]Device, error) {
 				}
 				delete(pending, ip)
 
-			case d.Packet.IP != nil:
+			// discovery response or any other packet of an unknown device, own requests excluded
+			case !d.Packet.Discovery:
 				_, known := found[ip]
 				_, waiting := pending[ip]
 				if known || waiting {
