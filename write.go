@@ -16,9 +16,6 @@ import (
 // Experimental: the request layout is derived from the time-set command (0x0A) and
 // not yet verified for parameters. Check the result by reading the parameter back.
 func (c *Client) Write(ctx context.Context, object uint16, class uint8, lri uint16, typ uint8, raw uint32) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
 	id := uint32(lri)<<8 | uint32(class)
 
 	rec := make([]byte, 12)
@@ -35,26 +32,16 @@ func (c *Client) Write(ctx context.Context, object uint16, class uint8, lri uint
 		Payload:    rec,
 	}
 
-	res, err := c.request(ctx, req)
-	if err != nil {
-		return err
-	}
-	if res.Status == proto.StatusLoginRequired && c.password != "" {
-		if err := c.doLogin(ctx); err != nil {
+	return c.withSession(ctx, func() error {
+		res, err := c.request(ctx, req)
+		if err != nil {
 			return err
 		}
-		if res, err = c.request(ctx, req); err != nil {
-			return err
+		if res.Status == proto.StatusEmpty {
+			return StatusError(res.Status)
 		}
-	}
-
-	if res.Status == proto.StatusOK {
-		return nil
-	}
-	if err := statusError(res.Status); err != nil {
-		return err
-	}
-	return StatusError(res.Status)
+		return statusError(res.Status)
+	})
 }
 
 // SetValue writes a numeric parameter in display units, scaled by the datapoint factor.

@@ -21,9 +21,15 @@ type Conn struct {
 	log    *log.Logger
 
 	mu        sync.RWMutex
-	receivers map[string][]chan *proto.Packet // by source IP
+	waiters   map[uint16]waiter // open requests by packet ID
 	listeners []chan Datagram
 	meters    map[string]proto.DeviceID // energy meters by source IP
+}
+
+// waiter receives the response packets of a request.
+type waiter struct {
+	ip net.IP
+	ch chan *proto.DeviceData
 }
 
 // Datagram is a received packet with its source.
@@ -59,11 +65,11 @@ func Listen(iface string, opts ...Option) (*Conn, error) {
 	}
 
 	c := &Conn{
-		socket:    socket,
-		group:     group,
-		log:       log.New(io.Discard, "", 0),
-		receivers: make(map[string][]chan *proto.Packet),
-		meters:    make(map[string]proto.DeviceID),
+		socket:  socket,
+		group:   group,
+		log:     log.New(io.Discard, "", 0),
+		waiters: make(map[uint16]waiter),
+		meters:  make(map[string]proto.DeviceID),
 	}
 	for _, o := range opts {
 		o(c)
@@ -122,11 +128,13 @@ func (c *Conn) dispatch(d Datagram) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	for _, ch := range c.receivers[d.Source.String()] {
-		select {
-		case ch <- d.Packet:
-		default:
-			c.log.Printf("recv %s: receiver busy, dropped", d.Source)
+	if res := d.Packet.DeviceData; isResponse(res) {
+		if w, ok := c.waiters[res.PacketID]; ok && w.ip.Equal(d.Source) {
+			select {
+			case w.ch <- res:
+			default:
+				c.log.Printf("recv %s: receiver busy, dropped", d.Source)
+			}
 		}
 	}
 
@@ -154,15 +162,25 @@ func (c *Conn) Unsubscribe(ch chan Datagram) {
 	c.mu.Unlock()
 }
 
-func (c *Conn) register(ip string, ch chan *proto.Packet) {
+// register assigns an unused packet ID to a request and returns the channel for its responses.
+func (c *Conn) register(ip net.IP, req *proto.DeviceData) <-chan *proto.DeviceData {
+	ch := make(chan *proto.DeviceData, 64)
+
 	c.mu.Lock()
-	c.receivers[ip] = append(c.receivers[ip], ch)
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+
+	for {
+		req.PacketID = nextPacketID()
+		if _, ok := c.waiters[req.PacketID]; !ok {
+			c.waiters[req.PacketID] = waiter{ip, ch}
+			return ch
+		}
+	}
 }
 
-func (c *Conn) unregister(ip string, ch chan *proto.Packet) {
+func (c *Conn) unregister(id uint16) {
 	c.mu.Lock()
-	c.receivers[ip] = slices.DeleteFunc(c.receivers[ip], func(r chan *proto.Packet) bool { return r == ch })
+	delete(c.waiters, id)
 	c.mu.Unlock()
 }
 

@@ -67,49 +67,48 @@ func isResponse(d *proto.DeviceData) bool {
 	return d != nil && d.Command&1 == 1 && d.Destination == local
 }
 
-// Client is a session with a single inverter or battery inverter.
+// Client is a session with a single device. Requests may run concurrently.
 type Client struct {
-	conn *Conn
-	addr *net.UDPAddr
-	id   proto.DeviceID
-	rx   chan *proto.Packet
+	conn    *Conn
+	addr    *net.UDPAddr
+	id      proto.DeviceID
+	relogin bool
 
-	mu       sync.Mutex
+	mu       sync.Mutex // session state, held while logging in
 	level    Level
-	password string
+	password string    // empty if the client must not log in again
 	login    time.Time // zero if not logged in
 }
 
-// Dial resolves the device at host and queries its identity. Energy meters and Home
-// Managers do not answer, use Conn.Identify to tell them apart.
-func Dial(ctx context.Context, conn *Conn, host string) (*Client, error) {
-	addr, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(host, fmt.Sprint(proto.Port)))
+// ClientOption configures a Client.
+type ClientOption func(*Client)
+
+// WithoutRelogin sends the password on Login only. Requests fail with ErrLoginRequired
+// once the session has expired or if the datapoint needs a higher level.
+func WithoutRelogin() ClientOption {
+	return func(c *Client) { c.relogin = false }
+}
+
+// Dial resolves the device at host and queries its identity.
+func Dial(ctx context.Context, conn *Conn, host string, opts ...ClientOption) (*Client, error) {
+	d, err := conn.Identify(ctx, host)
 	if err != nil {
 		return nil, err
 	}
 
-	c := &Client{
-		conn: conn,
-		addr: addr,
-		id:   proto.Broadcast,
-		rx:   make(chan *proto.Packet, 8),
-	}
-	conn.register(addr.IP.String(), c.rx)
-
-	res, err := c.request(ctx, &proto.DeviceData{
-		Command:    proto.CommandRead,
-		Parameters: []uint32{0, 0},
-	})
-	if err != nil {
-		c.Close()
-		return nil, fmt.Errorf("%s: %w", host, err)
-	}
-	c.id = res.Source
-
-	return c, nil
+	return newClient(conn, d, opts...), nil
 }
 
-// Close logs out and releases the client.
+func newClient(conn *Conn, d Device, opts ...ClientOption) *Client {
+	c := &Client{conn: conn, addr: d.Addr, id: d.ID, relogin: true}
+	for _, o := range opts {
+		o(c)
+	}
+
+	return c
+}
+
+// Close logs out.
 func (c *Client) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -117,7 +116,7 @@ func (c *Client) Close() {
 	if !c.login.IsZero() {
 		c.logout()
 	}
-	c.conn.unregister(c.addr.IP.String(), c.rx)
+	c.password = ""
 }
 
 // ID returns SUSy-ID and serial number of the device.
@@ -130,8 +129,9 @@ func (c *Client) Addr() *net.UDPAddr {
 	return c.addr
 }
 
-// Login opens a session with the given user group. The client logs in again when the
-// session expires or the device asks for it.
+// Login opens a session with the given user group. Unless disabled by WithoutRelogin, the
+// client logs in again when the session expires or the device asks for it. A rejected
+// password is not sent again until the next Login.
 func (c *Client) Login(ctx context.Context, level Level, password string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -147,6 +147,56 @@ func (c *Client) Logout() {
 
 	c.logout()
 	c.password = ""
+}
+
+// session returns the time of the current login, renewing it before it expires.
+func (c *Client) session(ctx context.Context) (time.Time, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.relogin && c.password != "" && !c.login.IsZero() && time.Since(c.login) > sessionTimeout*9/10 {
+		if err := c.doLogin(ctx); err != nil {
+			return time.Time{}, err
+		}
+	}
+
+	return c.login, nil
+}
+
+// renew logs in again unless a concurrent request already did so since the given login.
+// It returns false if the client must not log in.
+func (c *Client) renew(ctx context.Context, login time.Time) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if !c.relogin || c.password == "" {
+		return false, nil
+	}
+	if !c.login.Equal(login) {
+		return true, nil
+	}
+
+	return true, c.doLogin(ctx)
+}
+
+// withSession runs f and repeats it after a new login if the device asks for it.
+func (c *Client) withSession(ctx context.Context, f func() error) error {
+	login, err := c.session(ctx)
+	if err != nil {
+		return err
+	}
+
+	if err = f(); !errors.Is(err, ErrLoginRequired) {
+		return err
+	}
+
+	if ok, lerr := c.renew(ctx, login); lerr != nil {
+		return lerr
+	} else if !ok {
+		return err
+	}
+
+	return f()
 }
 
 func (c *Client) doLogin(ctx context.Context) error {
@@ -175,6 +225,7 @@ func (c *Client) doLogin(ctx context.Context) error {
 		return err
 	}
 	if res.Status != proto.StatusOK {
+		c.password = ""
 		return fmt.Errorf("%w: status 0x%02X", ErrLoginFailed, res.Status)
 	}
 
@@ -218,22 +269,12 @@ func (c *Client) ReadLRI(ctx context.Context, object, lri uint16) ([]proto.Recor
 // ReadPackets requests the LRI range first..last and returns all response packets.
 // An empty range returns no packets and no error.
 func (c *Client) ReadPackets(ctx context.Context, object uint16, first, last uint32) ([]*proto.DeviceData, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	var res []*proto.DeviceData
 
-	if c.password != "" && !c.login.IsZero() && time.Since(c.login) > sessionTimeout*9/10 {
-		if err := c.doLogin(ctx); err != nil {
-			return nil, err
-		}
-	}
-
-	res, err := c.read(ctx, object, first, last)
-	if errors.Is(err, ErrLoginRequired) && c.password != "" {
-		if err := c.doLogin(ctx); err != nil {
-			return nil, err
-		}
+	err := c.withSession(ctx, func() (err error) {
 		res, err = c.read(ctx, object, first, last)
-	}
+		return err
+	})
 
 	return res, err
 }
@@ -245,7 +286,10 @@ func (c *Client) read(ctx context.Context, object uint16, first, last uint32) ([
 		Parameters: []uint32{first, last},
 	}
 
-	res, err := c.request(ctx, req)
+	ch := c.conn.register(c.addr.IP, req)
+	defer c.conn.unregister(req.PacketID)
+
+	res, err := c.exchange(ctx, req, ch)
 	if err != nil {
 		return nil, err
 	}
@@ -260,14 +304,16 @@ func (c *Client) read(ctx context.Context, object uint16, first, last uint32) ([
 	packets := []*proto.DeviceData{res}
 
 	// large responses are split, PacketCount counts the packets still to come
-	for res.PacketCount > 0 {
-		ctx, cancel := context.WithTimeout(ctx, resend)
-		res, err = c.receive(ctx, req.PacketID)
-		cancel()
+	for remaining := res.PacketCount; remaining > 0; {
+		res, err := receive(ctx, ch, resend)
 		if err != nil {
 			return packets, fmt.Errorf("incomplete response: %w", err)
 		}
+		if res.PacketCount >= remaining {
+			continue // duplicate, response to a resent request
+		}
 		packets = append(packets, res)
+		remaining = res.PacketCount
 	}
 
 	return packets, nil
@@ -285,26 +331,24 @@ func statusError(status uint16) error {
 	return StatusError(status)
 }
 
-// request sends a request and resends it until a response arrives or ctx is done.
+// request sends a request and returns its first response packet.
 func (c *Client) request(ctx context.Context, req *proto.DeviceData) (*proto.DeviceData, error) {
-	req.PacketID = nextPacketID()
+	ch := c.conn.register(c.addr.IP, req)
+	defer c.conn.unregister(req.PacketID)
 
-	c.drain()
+	return c.exchange(ctx, req, ch)
+}
 
+// exchange sends a registered request and resends it until a response arrives or ctx is done.
+func (c *Client) exchange(ctx context.Context, req *proto.DeviceData, ch <-chan *proto.DeviceData) (*proto.DeviceData, error) {
 	for {
 		if err := c.send(req); err != nil {
 			return nil, err
 		}
 
-		rctx, cancel := context.WithTimeout(ctx, resend)
-		res, err := c.receive(rctx, req.PacketID)
-		cancel()
-
-		if err == nil {
-			return res, nil
-		}
-		if ctx.Err() != nil {
-			return nil, ErrTimeout
+		res, err := receive(ctx, ch, resend)
+		if err == nil || ctx.Err() != nil {
+			return res, err
 		}
 	}
 }
@@ -318,28 +362,17 @@ func (c *Client) send(req *proto.DeviceData) error {
 	return c.conn.Send(c.addr, &proto.Packet{Group: 1, DeviceData: req})
 }
 
-// receive waits for the response with the given packet ID.
-func (c *Client) receive(ctx context.Context, id uint16) (*proto.DeviceData, error) {
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, ErrTimeout
-		case p := <-c.rx:
-			d := p.DeviceData
-			if !isResponse(d) || d.PacketID != id {
-				continue
-			}
-			return d, nil
-		}
-	}
-}
+// receive waits for the next response packet.
+func receive(ctx context.Context, ch <-chan *proto.DeviceData, timeout time.Duration) (*proto.DeviceData, error) {
+	t := time.NewTimer(timeout)
+	defer t.Stop()
 
-func (c *Client) drain() {
-	for {
-		select {
-		case <-c.rx:
-		default:
-			return
-		}
+	select {
+	case <-ctx.Done():
+		return nil, ErrTimeout
+	case <-t.C:
+		return nil, ErrTimeout
+	case d := <-ch:
+		return d, nil
 	}
 }

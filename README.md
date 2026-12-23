@@ -19,6 +19,8 @@ recs, err := client.ReadLRI(ctx, d.Object(), d.LRI)
 fmt.Println(d.Scale(recs[0].Value), d.Unit)
 ```
 
+A client may be used concurrently. It logs in again when the session expires, `speedwire.WithoutRelogin()` turns that off. A rejected password is never repeated.
+
 ## Command line
 
 ```bash
