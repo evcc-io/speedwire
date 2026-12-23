@@ -2,4 +2,5 @@
 *.pcap
 *.pcapng
 scan*.txt
+*.raw
 export*.html

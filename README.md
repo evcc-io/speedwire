@@ -24,11 +24,11 @@ fmt.Println(d.Scale(recs[0].Value), d.Unit)
 ```bash
 go run ./cmd/speedwire discover
 SPEEDWIRE_PASSWORD=… go run ./cmd/speedwire read -host 192.0.2.10 Inverter.WLim 5100:263F
-go run ./cmd/speedwire scan -host 192.0.2.10 -obj 5100 -from 2600 -to 26ff > scan.txt
-go run ./cmd/speedwire probe -host 192.0.2.10
 ```
 
 The password is read from `SPEEDWIRE_PASSWORD` only. `-installer` logs in as installer.
+
+Use [speedwire-scan](https://github.com/evcc-io/speedwire-scan) to scan a device for datapoints or probe for request objects.
 
 ## Writing parameters
 

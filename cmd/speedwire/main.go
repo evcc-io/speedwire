@@ -1,15 +1,15 @@
-// Command speedwire discovers, reads, scans and writes SMA devices via Speedwire.
+// Command speedwire discovers, reads and writes SMA devices via Speedwire.
 //
 // The password is taken from SPEEDWIRE_PASSWORD, never from the command line.
 package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,8 +25,6 @@ commands:
   discover   list devices answering the discovery request
   meter      print energy meter telegrams
   read       read datapoints by name or OBJECT:LRI
-  scan       read LRI ranges and print raw responses (input for docs/tools)
-  probe      find request objects the device knows
   write      set a parameter (experimental)
 
 environment:
@@ -42,6 +40,11 @@ func main() {
 	}
 
 	cmd, args := os.Args[1], os.Args[2:]
+	if !slices.Contains([]string{"discover", "meter", "read", "write"}, cmd) {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	iface := fs.String("i", "", "network interface")
 	debug := fs.Bool("debug", false, "log packets")
@@ -55,20 +58,10 @@ func main() {
 	}
 
 	var (
-		objs, from, to, rng *string
-		step                *int
-		class               *int
-		yes                 *bool
+		class *int
+		yes   *bool
 	)
-	switch cmd {
-	case "scan":
-		objs = fs.String("obj", "5100,5180,5200,5380,5400,5800", "request objects")
-		from = fs.String("from", "0000", "first LRI")
-		to = fs.String("to", "ffff", "last LRI")
-		step = fs.Int("step", 64, "LRI per request")
-	case "probe":
-		rng = fs.String("range", "5000-5fff", "object range")
-	case "write":
+	if cmd == "write" {
 		class = fs.Int("class", 0, "class (instance) of the LRI")
 		yes = fs.Bool("yes", false, "confirm the write")
 	}
@@ -170,38 +163,6 @@ func main() {
 			}
 		}
 
-	case "scan":
-		first, last := hex(*from), hex(*to)
-		for _, o := range strings.Split(*objs, ",") {
-			obj := uint16(hex(o))
-			for lri := first; lri <= last; lri += uint32(*step) {
-				end := min(lri+uint32(*step)-1, last)
-				var packets []*proto.DeviceData
-				err := call(func(ctx context.Context) (err error) {
-					packets, err = c.ReadPackets(ctx, obj, lri<<8, end<<8|0xFF)
-					return err
-				})
-				if err != nil {
-					fmt.Printf("%04x %06x-%06x ERR %v\n", obj, lri<<8, end<<8|0xFF, err)
-				}
-				for _, p := range packets {
-					fmt.Printf("%04x %06x-%06x pc=%d params=%x raw(%d)=% x\n", obj, lri<<8, end<<8|0xFF, p.PacketCount, p.Parameters, len(p.Payload), p.Payload)
-				}
-			}
-		}
-
-	case "probe":
-		a, b, _ := strings.Cut(*rng, "-")
-		for obj := hex(a); obj <= hex(b); obj++ {
-			err := call(func(ctx context.Context) error {
-				_, err := c.ReadPackets(ctx, uint16(obj), 0, 0xFF)
-				return err
-			})
-			if !errors.Is(err, speedwire.ErrUnknownObject) {
-				fmt.Printf("%04x %v\n", obj, status(err))
-			}
-		}
-
 	case "write":
 		if fs.NArg() != 2 {
 			log.Fatal("usage: speedwire write -host HOST [-installer] [-class N] -yes NAME|OBJECT:LRI VALUE")
@@ -243,10 +204,6 @@ func main() {
 		for _, r := range recs {
 			fmt.Println(format(d.Object(), r))
 		}
-
-	default:
-		fmt.Fprint(os.Stderr, usage)
-		os.Exit(2)
 	}
 }
 
@@ -256,13 +213,6 @@ func hex(s string) uint32 {
 		log.Fatalf("invalid hex value %q", s)
 	}
 	return uint32(v)
-}
-
-func status(err error) string {
-	if err == nil {
-		return "ok"
-	}
-	return err.Error()
 }
 
 // parseDatapoint accepts a channel name or OBJECT:LRI in hex.

@@ -114,17 +114,17 @@ Wechselrichter beantworten die Discovery-Anfrage nicht jedes Mal. Bei mehreren S
 
 ## Pflege
 
-Werkzeuge in `tools/`, alle in Python 3 ohne Abhängigkeiten. Scans mit dem Kommandozeilenwerkzeug der Bibliothek:
+Werkzeuge in `tools/`, alle in Python 3 ohne Abhängigkeiten. Scans mit [speedwire-scan](https://github.com/evcc-io/speedwire-scan):
 
 ```bash
-go run ./cmd/speedwire scan -host <IP> -obj 5100,5180,5200,5380,5400,5800 -from 0000 -to ffff -step 64 > scan.txt
+speedwire-scan -ip <IP> -level user -o scan.raw
 ```
 
-`SPEEDWIRE_PASSWORD` setzt das Passwort, ohne Passwort wird ohne Anmeldung gelesen. `-installer` meldet als Installateur an. `speedwire probe -range 5000-5fff` sucht gültige Abfragekennungen und funktioniert ohne Anmeldung. Danach einarbeiten, neu erzeugen und den Katalog aktualisieren:
+`-level none|user|installer` wählt die Anmeldung, `-probe 5000-5fff` sucht gültige Abfragekennungen und läuft nur ohne Anmeldung. Danach einarbeiten, neu erzeugen und den Katalog aktualisieren:
 
 ```bash
 cd docs
-python3 -I tools/build.py lri.json scan:SBS:Benutzer:scan.txt export:SBS:export.html
+python3 -I tools/build.py lri.json scan:SBS:Benutzer:scan.raw export:SBS:export.html
 python3 -I tools/render.py lri.json notes.json intro.md > README.md
 go generate ../catalog
 ```
