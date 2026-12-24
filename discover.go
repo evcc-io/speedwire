@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"time"
@@ -101,12 +102,28 @@ func (c *Conn) ping(addr *net.UDPAddr) error {
 // their own, which can take minutes. Devices at the given addresses are asked directly, which
 // is reliable except for energy meters.
 func (c *Conn) Discover(ctx context.Context, addrs ...net.IP) ([]Device, error) {
+	found := make(map[string]Device)
+	if err := c.DiscoverFunc(ctx, func(d Device) { found[d.Addr.IP.String()] = d }, addrs...); err != nil {
+		return nil, err
+	}
+
+	res := slices.Collect(maps.Values(found))
+	slices.SortFunc(res, func(a, b Device) int {
+		return bytes.Compare(a.Addr.IP.To16(), b.Addr.IP.To16())
+	})
+
+	return res, nil
+}
+
+// DiscoverFunc is like Discover but calls fn for each device as soon as it is found. fn is
+// called again if a device turns out to be an energy meter.
+func (c *Conn) DiscoverFunc(ctx context.Context, fn func(Device), addrs ...net.IP) error {
 	ch := c.Subscribe()
 	defer c.Unsubscribe(ch)
 
 	req := &proto.Packet{Group: 0xFFFFFFFF, Discovery: true}
 	if err := c.Send(c.group, req); err != nil {
-		return nil, err
+		return err
 	}
 
 	tick := time.NewTicker(resend)
@@ -120,22 +137,15 @@ func (c *Conn) Discover(ctx context.Context, addrs ...net.IP) ([]Device, error) 
 	for {
 		select {
 		case <-ctx.Done():
-			res := make([]Device, 0, len(found))
-			for _, d := range found {
-				res = append(res, d)
-			}
-			slices.SortFunc(res, func(a, b Device) int {
-				return bytes.Compare(a.Addr.IP.To16(), b.Addr.IP.To16())
-			})
-			return res, nil
+			return nil
 
 		case <-tick.C:
 			if err := c.Send(c.group, req); err != nil {
-				return nil, err
+				return err
 			}
 			for _, addr := range pending {
 				if err := c.ping(addr); err != nil {
-					return nil, err
+					return err
 				}
 			}
 
@@ -145,12 +155,16 @@ func (c *Conn) Discover(ctx context.Context, addrs ...net.IP) ([]Device, error) 
 
 			switch {
 			case d.Packet.EnergyMeter != nil:
-				found[ip] = Device{Addr: addr, ID: d.Packet.EnergyMeter.ID, EnergyMeter: true}
+				if !found[ip].EnergyMeter {
+					found[ip] = Device{Addr: addr, ID: d.Packet.EnergyMeter.ID, EnergyMeter: true}
+					fn(found[ip])
+				}
 				delete(pending, ip)
 
 			case isResponse(d.Packet.DeviceData):
 				if _, ok := found[ip]; !ok {
 					found[ip] = Device{Addr: addr, ID: d.Packet.DeviceData.Source}
+					fn(found[ip])
 				}
 				delete(pending, ip)
 
@@ -163,7 +177,7 @@ func (c *Conn) Discover(ctx context.Context, addrs ...net.IP) ([]Device, error) 
 				}
 				pending[ip] = addr
 				if err := c.ping(addr); err != nil {
-					return nil, err
+					return err
 				}
 			}
 		}

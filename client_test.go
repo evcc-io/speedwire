@@ -367,3 +367,29 @@ func TestDiscover(t *testing.T) {
 		})
 	}
 }
+
+func TestDiscoverFuncReportsImmediately(t *testing.T) {
+	conn, peer := testConn(t, io.Discard)
+	serve(peer, func(p *proto.Packet) []*proto.Packet {
+		if p.DeviceData == nil {
+			return nil
+		}
+		res := respond(p.DeviceData, proto.StatusOK, 0, nil, 0, 0)
+		meter := &proto.Packet{Group: 1, EnergyMeter: &proto.EnergyMeter{ID: proto.DeviceID{SusyID: 372, Serial: 7}}}
+		return []*proto.Packet{res, res, meter, meter}
+	})
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+
+	var found []Device
+	require.NoError(t, conn.DiscoverFunc(ctx, func(d Device) {
+		if found = append(found, d); d.EnergyMeter {
+			cancel() // long before the timeout
+		}
+	}, net.IPv4(127, 0, 0, 1)))
+
+	require.Len(t, found, 2)
+	assert.False(t, found[0].EnergyMeter)
+	assert.True(t, found[1].EnergyMeter)
+}

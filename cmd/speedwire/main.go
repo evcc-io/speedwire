@@ -84,16 +84,14 @@ func main() {
 	case "discover":
 		ctx, cancel := context.WithTimeout(ctx, *timeout)
 		defer cancel()
-		devices, err := conn.Discover(ctx)
-		if err != nil {
-			log.Fatal(err)
-		}
-		for _, d := range devices {
+		if err := conn.DiscoverFunc(ctx, func(d speedwire.Device) {
 			typ := "inverter"
 			if d.EnergyMeter {
 				typ = "energymeter"
 			}
 			fmt.Println(d.Addr.IP, d.ID, typ)
+		}); err != nil {
+			log.Fatal(err)
 		}
 		return
 
