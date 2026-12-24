@@ -28,7 +28,7 @@ go run ./cmd/speedwire discover
 SPEEDWIRE_PASSWORD=… go run ./cmd/speedwire read -host 192.0.2.10 Inverter.WLim 5100:263F
 ```
 
-The password is read from `SPEEDWIRE_PASSWORD` only. `-installer` logs in as installer.
+The password is read from `SPEEDWIRE_PASSWORD` only, set in the environment or in a `.env` file in the current directory. The environment takes precedence. `-installer` logs in as installer.
 
 Use [speedwire-scan](https://github.com/evcc-io/speedwire-scan) to scan a device for datapoints or probe for request objects.
 

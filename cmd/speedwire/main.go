@@ -1,6 +1,6 @@
 // Command speedwire discovers, reads and writes SMA devices via Speedwire.
 //
-// The password is taken from SPEEDWIRE_PASSWORD, never from the command line.
+// The password is taken from SPEEDWIRE_PASSWORD (environment or .env file), never from the command line.
 package main
 
 import (
@@ -17,6 +17,7 @@ import (
 	"github.com/evcc-io/speedwire"
 	"github.com/evcc-io/speedwire/catalog"
 	"github.com/evcc-io/speedwire/proto"
+	_ "github.com/joho/godotenv/autoload"
 )
 
 const usage = `usage: speedwire <command> [flags]
@@ -27,7 +28,7 @@ commands:
   read       read datapoints by name or OBJECT:LRI
   write      set a parameter (experimental), only shows the change without -execute
 
-environment:
+environment, or .env file in the current directory:
   SPEEDWIRE_PASSWORD   device password, login is skipped if empty
 `
 
