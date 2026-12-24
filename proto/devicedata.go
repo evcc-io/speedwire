@@ -27,7 +27,7 @@ const (
 // Commands
 const (
 	CommandRead   uint8 = 0x00
-	CommandWrite  uint8 = 0x0A // unverified for parameters, known from setting the device time
+	CommandWrite  uint8 = 0x0E // parameters, not answered by the device
 	CommandLogin  uint8 = 0x0C
 	CommandLogout uint8 = 0x0E
 )

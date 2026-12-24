@@ -25,7 +25,7 @@ commands:
   discover   list devices answering the discovery request
   meter      print energy meter telegrams
   read       read datapoints by name or OBJECT:LRI
-  write      set a parameter (experimental)
+  write      set a parameter (experimental), only shows the change without -execute
 
 environment:
   SPEEDWIRE_PASSWORD   device password, login is skipped if empty
@@ -57,13 +57,9 @@ func main() {
 		installer = fs.Bool("installer", false, "log in as installer")
 	}
 
-	var (
-		class *int
-		yes   *bool
-	)
+	var execute *bool
 	if cmd == "write" {
-		class = fs.Int("class", 0, "class (instance) of the LRI")
-		yes = fs.Bool("yes", false, "confirm the write")
+		execute = fs.Bool("execute", false, "send the change to the device")
 	}
 	_ = fs.Parse(args)
 
@@ -163,44 +159,15 @@ func main() {
 
 	case "write":
 		if fs.NArg() != 2 {
-			log.Fatal("usage: speedwire write -host HOST [-installer] [-class N] -yes NAME|OBJECT:LRI VALUE")
+			log.Fatal("usage: speedwire write -host HOST [-installer] [-execute] NAME|OBJECT:LRI VALUE|same")
 		}
-		if !*yes {
-			log.Fatal("writing parameters is experimental, confirm with -yes")
-		}
-
 		d, err := lookup(fs.Arg(0))
 		if err != nil {
 			log.Fatal(err)
 		}
-
-		err = call(func(ctx context.Context) error {
-			if d.Kind == proto.KindTags {
-				tag, err := strconv.ParseUint(fs.Arg(1), 10, 32)
-				if err != nil {
-					return err
-				}
-				return c.SetTag(ctx, d, uint8(*class), uint32(tag))
-			}
-			v, err := strconv.ParseFloat(fs.Arg(1), 64)
-			if err != nil {
-				return err
-			}
-			return c.SetValue(ctx, d, uint8(*class), v)
-		})
-		if err != nil {
+		if err := write(ctx, c, d, fs.Arg(1), *installer, *execute); err != nil {
+			c.Close() // skipped by log.Fatal
 			log.Fatal(err)
-		}
-
-		var recs []proto.Record
-		if err := call(func(ctx context.Context) (err error) {
-			recs, err = c.ReadLRI(ctx, d.Object(), d.LRI)
-			return err
-		}); err != nil {
-			log.Fatal(err)
-		}
-		for _, r := range recs {
-			fmt.Println(format(d.Object(), r))
 		}
 	}
 }

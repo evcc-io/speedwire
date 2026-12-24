@@ -34,7 +34,15 @@ Use [speedwire-scan](https://github.com/evcc-io/speedwire-scan) to scan a device
 
 ## Writing parameters
 
-`Client.Write`, `SetValue` and `SetTag` send command `0x0A` with the LRI as range and a record of header and value. The layout is derived from the time-set command and not yet confirmed for parameters. Grid-relevant parameters additionally need the Grid Guard code, which is not supported. Always read the parameter back after writing.
+Experimental: confirmed for a single unsigned parameter of a Sunny Boy only.
+
+```bash
+SPEEDWIRE_PASSWORD=… go run ./cmd/speedwire write -installer -host 192.0.2.10 PCC.WMax same
+```
+
+This only shows the change and the packet. With `-execute` the command saves all parameters to the user's configuration folder, sends the change once, reads the parameter back and lists every other parameter that changed. `same` stands for the current value. Devices do not answer the write command, so only a changed value shows that it worked. A parameter may be readable as user but need the installer login (`-installer`) for writing, as `PCC.WMax` does. The device silently ignores the change otherwise.
+
+In the library, `Client.PrepareWrite` reads and checks a parameter and `PendingWrite.Execute` sends the change. The value must be within the limits reported by the device. Only released parameters can be written, currently `PCC.WMax` while `PCC.WMaxMod` is off, so that the value has no effect. Selections, signed values and parameters protected by the Grid Guard code are not supported.
 
 ## Datapoint map
 

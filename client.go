@@ -354,7 +354,9 @@ func (c *Client) exchange(ctx context.Context, req *proto.DeviceData, ch <-chan 
 }
 
 func (c *Client) send(req *proto.DeviceData) error {
-	req.Control = proto.ControlRequest
+	if req.Control == 0 {
+		req.Control = proto.ControlRequest
+	}
 	req.Destination = c.id
 	req.Source = local
 	req.Request = true
